@@ -36,7 +36,8 @@ pipeline {
         stage('Docker Build') {
             steps {
                 sh 'docker build -t backend-app:latest -t azmighabi_4ssa16_appgestiondesprojets:${BUILD_NUMBER} -t azmighabi_4ssa16_appgestiondesprojets:latest ./backend'
-                sh 'docker image ls backend-app azmighabi_4ssa16_appgestiondesprojets'
+                sh 'docker image ls backend-app'
+                sh 'docker image ls azmighabi_4ssa16_appgestiondesprojets'
             }
         }
 
