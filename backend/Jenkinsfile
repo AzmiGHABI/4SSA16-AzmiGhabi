@@ -9,11 +9,29 @@ pipeline {
             }
         }
 
-        stage('Build & Test Maven') {
+        stage('Tests & couverture 80%') {
             steps {
                 dir('backend') {
                     sh 'chmod +x mvnw'
-                    sh './mvnw -B -ntp clean package -DskipTests'
+                    sh './mvnw -B -ntp test'
+                }
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                    dir('backend') {
+                        sh "./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.host.url=http://localhost:9000 -Dsonar.token=${SONAR_TOKEN} -Dsonar.projectKey=azmighabi-backend -Dsonar.projectName=4SSA16-AzmiGHABI-backend -Dsonar.coverage.jacoco.xmlReportPaths=target/site/jacoco/jacoco.xml -Dsonar.qualitygate.wait=true"
+                    }
+                }
+            }
+        }
+
+        stage('Package') {
+            steps {
+                dir('backend') {
+                    sh './mvnw -B -ntp package -DskipTests'
                 }
             }
             post {
@@ -23,30 +41,37 @@ pipeline {
             }
         }
 
-        stage('SonarQube Analysis') {
+        stage('Docker Build') {
             steps {
-                withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
                     dir('backend') {
-                        sh "./mvnw -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar -Dsonar.host.url=http://localhost:9000 -Dsonar.token=${SONAR_TOKEN} -Dsonar.projectKey=azmighabi-backend -Dsonar.projectName=4SSA16-AzmiGHABI-backend"
+                        sh 'docker build -t backend-app:latest -t "$DOCKER_USER/backend-app:latest" -t "$DOCKER_USER/backend-app:$BUILD_NUMBER" .'
                     }
                 }
             }
         }
 
-        stage('Docker Build') {
+        stage('Docker Push backend') {
             steps {
-                sh 'docker build -t backend-app:latest -t azmighabi_4ssa16_appgestiondesprojets:${BUILD_NUMBER} -t azmighabi_4ssa16_appgestiondesprojets:latest ./backend'
-                sh 'docker image ls backend-app'
-                sh 'docker image ls azmighabi_4ssa16_appgestiondesprojets'
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push "$DOCKER_USER/backend-app:latest"
+                        docker push "$DOCKER_USER/backend-app:$BUILD_NUMBER"
+                    '''
+                }
             }
         }
 
-        stage('Docker Push') {
+        stage('Docker Push MySQL') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
-                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
-                    sh 'docker tag backend-app:latest "$DOCKER_USER/backend-app:latest"'
-                    sh 'docker push "$DOCKER_USER/backend-app:latest"'
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker pull mysql:8.0
+                        docker tag mysql:8.0 "$DOCKER_USER/mysql:8.0"
+                        docker push "$DOCKER_USER/mysql:8.0"
+                    '''
                 }
             }
         }
@@ -78,8 +103,8 @@ pipeline {
         stage('Deploy backend-app') {
             steps {
                 withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
-                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
                     sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
                         docker rm -f backend-app >/dev/null 2>&1 || true
                         docker pull "$DOCKER_USER/backend-app:latest"
                         docker run -d --name backend-app --network devops-net \

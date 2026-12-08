@@ -1,0 +1,86 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo "Commit: ${env.GIT_COMMIT}"
+            }
+        }
+
+        stage('Install dependencies') {
+            steps {
+                dir('frontend') {
+                    sh 'npm ci'
+                }
+            }
+        }
+
+        stage('Tests') {
+            steps {
+                dir('frontend') {
+                    sh 'npx ng test --no-watch'
+                }
+            }
+        }
+
+        stage('Build Angular') {
+            steps {
+                dir('frontend') {
+                    sh 'npm run build -- --configuration production'
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    dir('frontend') {
+                        sh 'docker build -t "$DOCKER_USER/frontend-app:latest" -t "$DOCKER_USER/frontend-app:$BUILD_NUMBER" .'
+                    }
+                }
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                        docker push "$DOCKER_USER/frontend-app:latest"
+                        docker push "$DOCKER_USER/frontend-app:$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy frontend') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                        docker network create devops-net >/dev/null 2>&1 || true
+                        docker rm -f frontend-app >/dev/null 2>&1 || true
+                        docker run -d --name frontend-app --network devops-net -p 4200:80 "$DOCKER_USER/frontend-app:latest"
+                    '''
+                }
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                sh '''
+                    docker ps --filter name=frontend-app --format "table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+                    for i in $(seq 1 20); do
+                        if curl -sf http://localhost:4200 >/dev/null; then
+                            echo "Frontend accessible sur http://localhost:4200"
+                            break
+                        fi
+                        sleep 2
+                    done
+                    docker logs --tail 20 frontend-app
+                '''
+            }
+        }
+    }
+}
