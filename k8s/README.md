@@ -1,6 +1,8 @@
 # Gestion de projets sur Minikube
 
-Le job backend conserve le déploiement Docker puis déploie automatiquement le backend du build courant et MySQL dans Minikube. Angular reste sous Docker. La base Kubernetes utilise son propre volume.
+Les deux jobs conservent le déploiement Docker et déploient aussi dans Minikube. Le backend gère Spring Boot et MySQL avec son propre volume. Le frontend gère deux répliques Angular avec Nginx. Chaque job importe sa propre image numérotée.
+
+Pour voir Angular dans Minikube, lancer `kubectl --context=minikube -n gestion port-forward svc/frontend 4201:80` et ouvrir http://localhost:4201. Le navigateur appelle /api, que Nginx transmet à backend.gestion.svc.cluster.local:8080. Sous Docker, Nginx utilise backend-app:8080.
 
 ## Jenkins sous Ubuntu WSL
 

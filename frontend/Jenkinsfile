@@ -1,5 +1,6 @@
 pipeline {
     agent any
+    options { disableConcurrentBuilds() }
 
     stages {
         stage('Checkout') {
@@ -79,6 +80,36 @@ pipeline {
                         sleep 2
                     done
                     docker logs --tail 20 frontend-app
+                '''
+            }
+        }
+
+        stage('Deploy Kubernetes') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    export KUBECONFIG=/var/lib/jenkins/gestion.config
+                    image="azmi12/frontend-app:$BUILD_NUMBER"
+                    docker save "$image" | docker exec -i minikube ctr -n k8s.io images import -
+                    kubectl -n gestion apply -f k8s/frontend-service.yaml
+                    kubectl set image --local -f k8s/frontend.yaml frontend="$image" -o yaml |
+                        kubectl -n gestion apply -f -
+                    kubectl -n gestion rollout status deployment/frontend --timeout=180s
+                    kubectl -n gestion get deployments,pods,services
+                '''
+            }
+        }
+
+        stage('Test Kubernetes') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    export KUBECONFIG=/var/lib/jenkins/gestion.config
+                    url=/api/v1/namespaces/gestion/services/frontend:80/proxy
+                    kubectl get --raw "$url/" | grep -i '<app-root' >/dev/null
+                    kubectl get --raw "$url/api/entreprise/all" |
+                        python3 -c 'import json,sys; sys.exit(0 if isinstance(json.load(sys.stdin), list) else 1)'
+                    echo "Kubernetes OK - Angular, proxy Nginx et API Spring Boot accessibles"
                 '''
             }
         }
