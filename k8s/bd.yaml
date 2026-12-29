@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: mysql}
+  template:
+    metadata:
+      labels: {app: mysql}
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          env:
+            - {name: MYSQL_DATABASE, value: test_db}
+            - {name: MYSQL_USER, value: gestion}
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mysql-auth, key: password}
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mysql-auth, key: root-password}
+          readinessProbe:
+            exec:
+              command: [mysqladmin, ping, -h, 127.0.0.1]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/mysql}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mysql-data
