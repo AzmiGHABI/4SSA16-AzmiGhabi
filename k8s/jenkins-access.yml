@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: jenkins-deploy, namespace: gestion}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: jenkins-deploy, namespace: gestion}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "patch"]
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "patch"]
+  - apiGroups: [""]
+    resources: ["pods", "services/proxy"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: jenkins-deploy, namespace: gestion}
+subjects:
+  - {kind: ServiceAccount, name: jenkins-deploy, namespace: gestion}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: jenkins-deploy}

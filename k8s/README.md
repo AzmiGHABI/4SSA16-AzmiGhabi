@@ -1,8 +1,18 @@
 # Gestion de projets sur Minikube
 
-Les jobs Jenkins existants déploient sous Docker. Cette démonstration Kubernetes indépendante utilise le backend et une base MySQL neuve dans le namespace gestion. Angular reste sous Docker.
+Le job backend conserve le déploiement Docker puis déploie automatiquement le backend du build courant et MySQL dans Minikube. Angular reste sous Docker. La base Kubernetes utilise son propre volume.
 
-## Déploiement depuis la racine du dépôt dans Ubuntu WSL
+## Jenkins sous Ubuntu WSL
+
+Le namespace gestion et le Secret mysql-auth doivent exister. Sur un cluster neuf, utiliser une fois deploy.sh ci-dessous pour les créer. Sur cette machine, le propriétaire de Minikube est azmi et le compte Jenkins est jenkins. Depuis la racine du dépôt, renouveler l’accès après 8 heures ou si le port de Minikube change.
+
+```bash
+sudo bash k8s/jenkins-config.sh
+```
+
+Le fichier privé /var/lib/jenkins/gestion.config reste hors du dépôt. Le rôle est limité au namespace gestion. Le stage Deploy Kubernetes importe azmi12/backend-app avec le numéro Jenkins dans containerd, applique les manifestes et attend les deux déploiements. Le stage Test Kubernetes vérifie la santé de Spring Boot et de MySQL et la réponse JSON de /entreprise/all via le service Kubernetes. Une erreur arrête le pipeline.
+
+## Initialisation manuelle depuis la racine du dépôt dans Ubuntu WSL
 
 Démarrer Minikube avec le pilote Docker. Vérifier que Docker Desktop contient azmi12/backend-app:latest, image privée produite par Jenkins. Si elle manque, se connecter à Docker Hub avec docker login puis lancer docker pull azmi12/backend-app:latest.
 

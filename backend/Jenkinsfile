@@ -1,5 +1,6 @@
 pipeline {
     agent any
+    options { disableConcurrentBuilds() }
 
     stages {
         stage('Checkout') {
@@ -130,6 +131,38 @@ pipeline {
                         sleep 3
                     done
                     docker logs --tail 40 backend-app
+                '''
+            }
+        }
+
+        stage('Deploy Kubernetes') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    export KUBECONFIG=/var/lib/jenkins/gestion.config
+                    image="azmi12/backend-app:$BUILD_NUMBER"
+                    docker image save "$image" | docker exec -i minikube ctr -n k8s.io images import -
+                    kubectl -n gestion apply -f k8s/pvc.yaml -f k8s/service.yaml -f k8s/bd.yaml
+                    kubectl -n gestion rollout status deployment/mysql --timeout=240s
+                    kubectl set image --local -f k8s/deploy.yaml backend="$image" -o yaml |
+                        kubectl -n gestion apply -f -
+                    kubectl -n gestion rollout status deployment/backend --timeout=180s
+                    kubectl -n gestion get deployments,pods,services,pvc
+                '''
+            }
+        }
+
+        stage('Test Kubernetes') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    export KUBECONFIG=/var/lib/jenkins/gestion.config
+                    api=/api/v1/namespaces/gestion/services/backend:8080/proxy
+                    kubectl get --raw "$api/actuator/health" |
+                        python3 -c 'import json,sys; h=json.load(sys.stdin); sys.exit(0 if h["status"] == h["components"]["db"]["status"] == "UP" else 1)'
+                    kubectl get --raw "$api/entreprise/all" |
+                        python3 -c 'import json,sys; sys.exit(0 if isinstance(json.load(sys.stdin),list) else 1)'
+                    echo "Kubernetes OK - Spring Boot et MySQL UP, liste des entreprises accessible"
                 '''
             }
         }
